@@ -8,7 +8,8 @@ on:
 
 jobs:
   integration-test:
-    runs-on: ubuntu-latest
+    # Office ARC is opt-in and only runs trusted main pushes; PRs stay hosted.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GINSYS_USE_ARC == 'true' && 'autops-kube-ginsys' || 'ubuntu-latest' }}
 
     steps:
       - uses: actions/checkout@v4
