@@ -1,23 +1,23 @@
-# CLAUDE.md
+# Discourse image build guide
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Use this guide to build and test Discourse images for Kubernetes.
 
 ## Project Overview
 
 Automated build system for creating Discourse Docker images optimized for Kubernetes deployment. Tracks upstream `discourse/discourse_docker` via git submodule (no fork), builds images that don't require DB/Redis at build time, and automates builds when new upstream versions are released.
 
-> Cross-repo setup + deploy notes and gotchas (this build repo + `ginsys/opsmaster` Flux deploy):
-> Serge's local doc `~/etc/docs/development/discourse.md`. Historical gotcha (FIXED in `fb3b2b6`):
-> images built `--skip-tags precompile` shipped no ember bundle, so deployed sites 500'd on the
-> app layout. `scripts/k8s-bootstrap` now bakes the DB-less ember bundle at image build
-> (`assets:precompile:build`); the runtime on-boot precompile (`SKIP_EMBER_CLI_COMPILE=1`) only
-> digests the baked bundle.
+> When pups skips `precompile`, `scripts/k8s-bootstrap` runs `assets:precompile:build` separately
+> to bake the Ember bundle into the image without a database or Redis. On boot,
+> `SKIP_EMBER_CLI_COMPILE=1` means precompilation only digests the baked bundle.
+> Images missing the bundle caused HTTP 500 errors on the app layout (fixed in `fb3b2b6`).
 
 ## Key Commands
 
+Before testing or building, run `git submodule update --init -- discourse_docker` to check out the pinned revision.
+
 ### Testing
 ```bash
-# Quick validation test (runs in CI on every push/PR)
+# Quick validation test (CI runs it on pushes to main and PRs targeting main)
 ./scripts/test-k8s-bootstrap-validation
 
 # Full integration test (requires Docker, slow - creates actual image)
@@ -29,7 +29,7 @@ Automated build system for creating Discourse Docker images optimized for Kubern
 # Build with default plugins (none)
 ./scripts/build.sh v2026.1.0
 
-# Build with a specific plugin set
+# Build with a custom plugin set after creating config/plugins/acme.yaml
 ./scripts/build.sh v2026.1.0 acme
 
 # Run k8s-bootstrap directly (config must be in discourse_docker/containers/)
@@ -73,7 +73,7 @@ The core design constraint: Discourse's standard bootstrap requires a running Po
 
 ### Plugin System
 
-Plugins are defined in `config/plugins/*.yaml` as arrays of git clone commands. They get injected into `basecontainer.yaml`'s `hooks.after_code[0].exec.cmd` array at build time. Different plugin sets produce different config hashes, ensuring unique image tags.
+Plugins are defined in `config/plugins/*.yaml` as arrays of git clone commands. They get injected into `basecontainer.yaml`'s `hooks.after_code[0].exec.cmd` array at build time. The tag uses the first 12 hex digits of the SHA-256 hash of the merged config after version substitution.
 
 ### CI/CD Workflows
 
@@ -81,11 +81,11 @@ Plugins are defined in `config/plugins/*.yaml` as arrays of git clone commands. 
 |----------|---------|---------|
 | `test.yml` | Push/PR to main | Runs validation tests |
 | `build-image.yml` | Manual or called by check-upstream | Builds and pushes image to ghcr.io |
-| `check-upstream.yml` | Daily 6 AM UTC cron | Updates submodule, detects new Discourse releases, triggers build |
+| `check-upstream.yml` | Daily at 06:00 UTC or manual | Updates submodule, detects new Discourse releases, triggers build |
 
 ### Image Tagging
 
-- `v2026.1.0-abc123def456` - Immutable tag (version + config SHA256 hash)
+- `v2026.1.0-abc123def456` - Version and config hash. The build workflow skips an existing tag unless `force=true`.
 - `2026.1-latest` - Rolling tag for latest build of that major.minor
 
 ## Key Files
@@ -94,7 +94,7 @@ Plugins are defined in `config/plugins/*.yaml` as arrays of git clone commands. 
 - `config/plugins/*.yaml` - Plugin set definitions (git clone commands)
 - `scripts/k8s-bootstrap` - Core build script (validates pups, merges templates, runs build)
 - `scripts/build.sh` - Local build helper (merges config + plugins, calls k8s-bootstrap)
-- `scripts/extract-upstream-versions.sh` - Shared helper that extracts PG, Redis, Ruby versions and base image from submodule (used by build.sh, generate-manifest.sh, and CI)
+- `scripts/extract-upstream-versions.sh` - Reads PostgreSQL and Ruby versions, the Debian release for Redis, and the base image from the submodule (used by build.sh, generate-manifest.sh, and CI)
 - `scripts/generate-manifest.sh` - Creates `/version-manifest.yaml` embedded in images
 - `scripts/list-versions` - Query available Discourse stable versions
 - `scripts/test-k8s-bootstrap` - Full integration test (requires Docker)
@@ -106,7 +106,7 @@ Plugins are defined in `config/plugins/*.yaml` as arrays of git clone commands. 
 
 ### Version Manifest
 
-Each built image contains `/version-manifest.yaml` with Discourse version, plugin hash, dependency versions (PostgreSQL, Redis, Ruby), and build metadata. Dependency versions are extracted dynamically from the `discourse_docker` submodule via `scripts/extract-upstream-versions.sh`.
+Each final image contains `/version-manifest.yaml` with the Discourse version, merged config hash (stored as `plugins_hash`), dependency details (PostgreSQL, Redis, Ruby), and build metadata. Dependency versions are extracted dynamically from the `discourse_docker` submodule via `scripts/extract-upstream-versions.sh`.
 
 Images also carry OCI labels (`org.discourse.postgresql-version`, `org.discourse.redis-version`, `org.discourse.ruby-version`) queryable via `docker inspect` without running a container.
 
@@ -122,4 +122,4 @@ All upstream-dependent values are extracted dynamically from the `discourse_dock
 
 - Docker with at least 4GB memory and 10GB free disk
 - `yq` (YAML processor) for config merging
-- `curl` and `jq` for API queries (CI scripts)
+- GitHub CLI (`gh`) for API queries in CI and `scripts/list-versions`
