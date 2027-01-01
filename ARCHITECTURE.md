@@ -602,7 +602,7 @@ ghcr.io/ginsys/discourse:v2026.1.0-abc123def456
 
 | Format | Example | Purpose |
 |--------|---------|---------|
-| `v{version}-{config-hash}` | `v2026.1.0-abc123def456` | Immutable tag |
+| `v{version}-{config-hash}` | `v2026.1.0-abc123def456` | Specific build; an existing tag is skipped unless `force=true` |
 | `{major.minor}-latest` | `2026.1-latest` | Rolling tag for latest build |
 
 **Config Hash Generation:**
