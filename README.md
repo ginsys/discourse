@@ -75,7 +75,7 @@ discourse-k8s-image/
 
 | Tag Format | Example | Purpose |
 |------------|---------|---------|
-| `v2026.1.0-abc123def456` | Full version + config hash | Immutable, specific build |
+| `v2026.1.0-abc123def456` | Full version + config hash | Specific build; the build workflow skips an existing tag unless `force=true` |
 | `2026.1-latest` | Major.minor + latest | Rolling tag for minor version |
 
 The config hash is a 12-character SHA256 of the full merged configuration (base + plugins), ensuring different plugin sets produce different image tags.
